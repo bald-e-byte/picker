@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3e9d2">
+<title>Marvel Movie Roulette</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Archivo+Narrow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f3e9d2; --ink:#16130f; --red:#e8312f; --yellow:#ffd23f; --blue:#2b4fd8;
+  --card-w:min(58vw,230px); --card-h:calc(var(--card-w)*1.5); --gap:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{
+  background:var(--paper);
+  background-image:radial-gradient(rgba(22,19,15,.13) 1.2px,transparent 1.6px);
+  background-size:9px 9px;
+  color:var(--ink);font-family:"Archivo Narrow","Arial Narrow",sans-serif;font-weight:500;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow-x:hidden;
+}
+#bg{position:fixed;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity .8s;z-index:-1;filter:saturate(1.1)}
+#bg.on{opacity:.22}
+main{max-width:480px;margin:0 auto;padding:18px 18px 40px;display:flex;flex-direction:column;align-items:center;gap:18px}
+h1{
+  font-family:Bangers,Impact,sans-serif;font-weight:400;letter-spacing:.04em;
+  font-size:clamp(44px,15vw,68px);line-height:.92;margin:6px 0 0;text-align:center;
+  color:var(--yellow);-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;
+  text-shadow:4px 4px 0 var(--red);transform:rotate(-2deg);
+}
+.sub{margin:0;text-align:center;font-size:17px;max-width:30ch}
+
+/* the reel: a comic panel */
+.panel{
+  position:relative;width:calc(var(--card-w) + 28px);height:calc(var(--card-h)*1.55);
+  border:5px solid var(--ink);background:var(--blue);box-shadow:8px 8px 0 var(--ink);
+  overflow:hidden;
+}
+.panel::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:linear-gradient(var(--ink),transparent 22%,transparent 78%,var(--ink));opacity:.55}
+.panel::after{content:"";position:absolute;left:0;right:0;top:50%;height:calc(var(--card-h) + 10px);transform:translateY(-50%);
+  border:4px solid var(--yellow);z-index:4;pointer-events:none;box-shadow:0 0 0 3px var(--ink),inset 0 0 0 3px var(--ink)}
+#strip{position:absolute;left:14px;top:0;width:var(--card-w);will-change:transform;display:flex;flex-direction:column;gap:var(--gap)}
+.card{
+  position:relative;height:var(--card-h);width:100%;flex:none;border:3px solid var(--ink);background:var(--red);
+  display:flex;align-items:flex-end;justify-content:center;
+  font-family:Bangers,Impact,sans-serif;font-size:26px;letter-spacing:.03em;text-align:center;padding:10px;color:var(--paper);
+  text-shadow:2px 2px 0 var(--ink);overflow:hidden;
+}
+.card img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;
+}
+.card span{position:relative;z-index:0}
+
+button,.go{
+  font-family:Bangers,Impact,sans-serif;letter-spacing:.05em;font-size:30px;
+  background:var(--red);color:#fff;border:4px solid var(--ink);padding:12px 26px;min-height:56px;
+  box-shadow:6px 6px 0 var(--ink);text-decoration:none;cursor:pointer;text-shadow:2px 2px 0 var(--ink);
+  transition:transform .08s,box-shadow .08s;display:inline-flex;align-items:center;justify-content:center;
+  touch-action:manipulation;
+}
+button:active,.go:active{transform:translate(5px,5px);box-shadow:1px 1px 0 var(--ink)}
+button:disabled{background:#9b9488;cursor:wait}
+button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-offset:3px}
+#spin{width:100%;max-width:340px}
+
+/* result */
+#result{width:100%;display:none;flex-direction:column;align-items:center;gap:14px;text-align:center}
+#result.show{display:flex;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.6) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.bubble{
+  background:#fff;border:4px solid var(--ink);padding:14px 18px;width:100%;position:relative;
+  box-shadow:6px 6px 0 var(--ink);border-radius:18px;
+}
+.bubble::before{content:"";position:absolute;top:-18px;left:50%;margin-left:-14px;border:14px solid transparent;border-bottom:18px solid var(--ink);border-top:0}
+.bubble::after{content:"";position:absolute;top:-11px;left:50%;margin-left:-10px;border:10px solid transparent;border-bottom:13px solid #fff;border-top:0}
+#title{font-family:Bangers,Impact,sans-serif;font-weight:400;font-size:clamp(30px,9vw,42px);line-height:1;margin:0;letter-spacing:.03em}
+#year{margin:6px 0 0;font-size:17px;font-weight:700;color:var(--blue)}
+.go{background:var(--blue);width:100%;max-width:340px}
+.go.off{display:none}
+#note{font-size:14px;text-align:center;min-height:1em;margin:0;opacity:.75}
+@media (prefers-reduced-motion:reduce){#result.show{animation:none}}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<main>
+  <h1>Marvel Movie Roulette</h1>
+  <p class="sub">Can't decide what to watch? Spin and let fate pick.</p>
+
+  <div class="panel" aria-live="off"><div id="strip"></div></div>
+
+  <button id="spin" disabled>Loading movies…</button>
+
+  <section id="result" aria-live="polite">
+    <div class="bubble">
+      <h2 id="title"></h2>
+      <p id="year"></p>
+    </div>
+    <a id="watch" class="go" target="_blank" rel="noopener noreferrer">Open on Telegram</a>
+  </section>
+
+  <p id="note"></p>
+</main>
+
+<script>
+/* ===== CONFIG: edit these ===== */
+const SHEET_ID     = "1EIm9MCrHCnsiqMM0cz6VPs6wfi1Ur1gJ_mfBZYYBRJU";
+const TITLES_TAB   = "Titles";
+const LINKS_TAB    = "Links";
+const IMG_BASE     = "";
+const POSTER_EXT   = "png";
+const BACKDROP_EXT = "jpg";
+/* ================================ */
+
+const SAMPLE = ["Iron Man","The Incredible Hulk","Iron Man 2","Thor","Captain America: The First Avenger","The Avengers","Guardians of the Galaxy","Black Panther","Doctor Strange"].map(t=>({title:t,link:"",year:""}));
+
+const $ = id => document.getElementById(id);
+let movies = [], spinning = false, lastTitle = "", DUPE_SLUGS = {};
+
+/* Exact slug generator matching data.js */
+function slugParts(title){
+  let s = String(title || "").replace(/\.\.\./g, "").replace(/\*/g, "");
+  const y = s.match(/\s*\((\d{4})\)$/);
+  s = s.replace(/\s*\(\d{4}\)$/, "")
+    .replace(/\bseason\s+(\d+)\b/gi, "season-$1")
+    .replace(/\bS0*(\d+)\b/g, "s$1")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return { base: s, year: y ? y[1] : "" };
+}
+
+function img(m, kind){
+  const custom = m[kind];
+  if(custom && !/^(yes|no|true|false)$/i.test(custom)){
+    return /^https?:|^\//.test(custom) ? custom : IMG_BASE + custom;
+  }
+  const fullTitle = m.year ? `${m.title} (${m.year})` : m.title;
+  const p = slugParts(fullTitle);
+  let s = p.base;
+  if(p.year && DUPE_SLUGS[s]) s += "-" + p.year;
+  const ext = kind === "backdrop" ? BACKDROP_EXT : POSTER_EXT;
+  return `${IMG_BASE}${kind}s/${s}.${ext}`;
+}
+
+function tg(url){
+  url = String(url || "").trim();
+  if(!url) return "";
+  if(!/^https?:\/\//i.test(url)) url = "https://" + url;
+  return url.replace(/^https?:\/\/(www\.)?t\.me\//i, "https://telegram.me/");
+}
+
+function parseCSV(text){
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows=[]; let row=[], cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c=='"'){ if(text[i+1]=='"'){cell+='"';i++} else q=false } else cell+=c }
+    else if(c=='"') q=true;
+    else if(c==","){row.push(cell);cell=""}
+    else if(c=="\n"||c=="\r"){ if(c=="\r"&&text[i+1]=="\n")i++; row.push(cell);cell="";rows.push(row);row=[] }
+    else cell+=c;
+  }
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  return rows.filter(r=>r.some(x=>x.trim()));
+}
+
+function toObjects(rows){
+  if(!rows.length) return [];
+  const head = rows[0].map(h => String(h).trim().toLowerCase());
+  return rows.slice(1).map(r => {
+    const o = {};
+    head.forEach((h, i) => { if(h) o[h] = (r[i] == null ? "" : String(r[i])).trim(); });
+    return o;
+  });
+}
+
+function combineSheetData(titleRows, linkRows){
+  const linkMap = {};
+  linkRows.forEach(r => {
+    const post = (r.post || "").trim().toLowerCase();
+    const rawLink = (r.link || "").trim();
+    const isBroken = /^(broken|dead|down|bad|fixing)/i.test(r.status || "");
+    if(!post || !rawLink || isBroken) return;
+    const cleanUrl = tg(rawLink);
+    if(!cleanUrl) return;
+    const isDownloadBtn = /^download$/i.test((r["button label"] || "").trim());
+    if(!linkMap[post] || isDownloadBtn){
+      linkMap[post] = cleanUrl;
+    }
+  });
+
+  const list = titleRows.filter(r => r.title).map(r => {
+    const title = r.title.trim();
+    const year = (r.year || "").trim();
+    const postKey = (year ? `${title} (${year})` : title).toLowerCase();
+    const link = linkMap[postKey] || linkMap[title.toLowerCase()] || (r.link ? tg(r.link) : "");
+    return {
+      title,
+      year,
+      link,
+      poster: (r.poster || "").trim(),
+      backdrop: (r.backdrop || r.banner || r.background || "").trim()
+    };
+  });
+
+  const seen = {};
+  DUPE_SLUGS = {};
+  list.forEach(m => {
+    const b = slugParts(m.year ? `${m.title} (${m.year})` : m.title).base;
+    if(seen[b]) DUPE_SLUGS[b] = true;
+    seen[b] = true;
+  });
+
+  return list;
+}
+
+async function fetchTab(tab){
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if(!res.ok) throw new Error(`HTTP ${res.status}`);
+  const txt = await res.text();
+  if(/^\s*</.test(txt)) throw new Error("Sheet is private");
+  return toObjects(parseCSV(txt));
+}
+
+async function load(){
+  try{
+    const [titleRows, linkRows] = await Promise.all([
+      fetchTab(TITLES_TAB),
+      fetchTab(LINKS_TAB).catch(() => [])
+    ]);
+    const list = combineSheetData(titleRows, linkRows);
+    if(!list.length) throw new Error("No titles found");
+    movies = list;
+  }catch(e){
+    movies = SAMPLE;
+    $("note").textContent = "Couldn't read your sheet yet, showing sample titles. Check that it's shared as 'Anyone with the link' and saved as a Google Sheet.";
+  }
+  $("spin").disabled = false; $("spin").textContent = "Select a movie!";
+  fillIdle();
+}
+
+function makeCard(m){
+  const d = document.createElement("div");
+  d.className = "card";
+  const label = document.createElement("span");
+  label.textContent = m.title;
+  const picture = document.createElement("img");
+  picture.alt = m.title;
+  picture.decoding = "async";
+  picture.onerror = () => picture.remove();
+  picture.src = img(m, "poster");
+  d.appendChild(label);
+  d.appendChild(picture);
+  return d;
+}
+
+const H = () => $("strip").firstElementChild.getBoundingClientRect().height + parseFloat(getComputedStyle($("strip")).rowGap);
+const panelH = () => document.querySelector(".panel").clientHeight;
+const offsetFor = i => -(i*H()) + (panelH() - $("strip").firstElementChild.getBoundingClientRect().height)/2;
+
+function fillIdle(){
+  const strip = $("strip"); strip.innerHTML = "";
+  const picks = [...movies].sort(()=>Math.random()-.5).slice(0,5);
+  picks.forEach(m=>strip.appendChild(makeCard(m)));
+  strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(2)}px)`;
+}
+
+function spin(){
+  if(spinning||!movies.length) return;
+  spinning = true; $("spin").disabled = true; $("spin").textContent = "Spinning…";
+  $("result").classList.remove("show"); $("bg").classList.remove("on");
+
+  let winner; do { winner = movies[Math.floor(Math.random()*movies.length)] } while(movies.length>1 && winner.title===lastTitle);
+  lastTitle = winner.title;
+
+  const N = 22, WIN = N-3, strip = $("strip");
+  strip.innerHTML = "";
+  for(let i=0;i<N;i++){
+    const m = i===WIN ? winner : movies[Math.floor(Math.random()*movies.length)];
+    strip.appendChild(makeCard(m));
+  }
+  strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(0)}px)`;
+  strip.getBoundingClientRect();
+  const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const dur = reduce ? 600 : 4200;
+  strip.style.transition = `transform ${dur}ms cubic-bezier(.12,.72,.14,1)`;
+  strip.style.transform = `translateY(${offsetFor(WIN)}px)`;
+
+  setTimeout(()=>{
+    spinning = false; $("spin").disabled = false; $("spin").textContent = "Spin again!";
+    $("title").textContent = winner.title;
+    $("year").textContent = winner.year;
+    const a = $("watch");
+    if(winner.link){ a.href = winner.link; a.classList.remove("off") } else a.classList.add("off");
+    $("result").classList.add("show");
+    const bg = new Image();
+    bg.onload = () => { $("bg").style.backgroundImage = `url("${bg.src}")`; $("bg").classList.add("on") };
+    bg.src = img(winner,"backdrop");
+    if(navigator.vibrate) navigator.vibrate([40,30,80]);
+    $("result").scrollIntoView({behavior:reduce?"auto":"smooth",block:"nearest"});
+  }, dur+80);
+}
+
+$("spin").addEventListener("click", spin);
+addEventListener("resize", ()=>{ if(!spinning&&$("strip").children.length===5) fillIdle() });
+load();
+</script>
+</body>
+</html>
