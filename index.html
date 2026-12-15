@@ -45,12 +45,15 @@ h1{
   border:4px solid var(--yellow);z-index:4;pointer-events:none;box-shadow:0 0 0 3px var(--ink),inset 0 0 0 3px var(--ink)}
 #strip{position:absolute;left:14px;top:0;width:var(--card-w);will-change:transform;display:flex;flex-direction:column;gap:var(--gap)}
 .card{
-  height:var(--card-h);width:100%;flex:none;border:3px solid var(--ink);background:var(--red);
-  background-size:cover;background-position:center;display:flex;align-items:flex-end;justify-content:center;
+  position:relative;height:var(--card-h);width:100%;flex:none;border:3px solid var(--ink);background:var(--red);
+  display:flex;align-items:flex-end;justify-content:center;
   font-family:Bangers,Impact,sans-serif;font-size:26px;letter-spacing:.03em;text-align:center;padding:10px;color:var(--paper);
   text-shadow:2px 2px 0 var(--ink);overflow:hidden;
 }
-.card.img{color:transparent;text-shadow:none}
+.card img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;
+}
+.card span{position:relative;z-index:0}
 
 button,.go{
   font-family:Bangers,Impact,sans-serif;letter-spacing:.05em;font-size:30px;
@@ -108,7 +111,6 @@ button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-o
 const SHEET_ID     = "1EIm9MCrHCnsiqMM0cz6VPs6wfi1Ur1gJ_mfBZYYBRJU";
 const TITLES_TAB   = "Titles";
 const LINKS_TAB    = "Links";
-// Where your images live. Folder layout: posters/<slug>.jpg and backdrops/<slug>.png
 const IMG_BASE     = "";
 const POSTER_EXT   = "jpg";
 const BACKDROP_EXT = "png";
@@ -117,55 +119,34 @@ const BACKDROP_EXT = "png";
 const SAMPLE = ["Iron Man","The Incredible Hulk","Iron Man 2","Thor","Captain America: The First Avenger","The Avengers","Guardians of the Galaxy","Black Panther","Doctor Strange"].map(t=>({title:t,link:"",year:""}));
 
 const $ = id => document.getElementById(id);
-const slug = s => s.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
-let movies = [], spinning = false, lastTitle = "";
+let movies = [], spinning = false, lastTitle = "", DUPE_SLUGS = {};
 
-/* Image memory cache + deduplicated loader */
-const loadedImgs = new Set();
-const failedImgs = new Set();
-const inflightImgs = new Map();
-
-function loadImageCached(src, highPriority = false){
-  if(loadedImgs.has(src)) return Promise.resolve(src);
-  if(failedImgs.has(src)) return Promise.reject();
-  if(inflightImgs.has(src)) return inflightImgs.get(src);
-
-  const p = new Promise((resolve, reject) => {
-    const im = new Image();
-    if(highPriority && "fetchPriority" in im) im.fetchPriority = "high";
-    im.decoding = "async";
-    im.onload = () => {
-      loadedImgs.add(src);
-      inflightImgs.delete(src);
-      resolve(src);
-    };
-    im.onerror = () => {
-      failedImgs.add(src);
-      inflightImgs.delete(src);
-      reject();
-    };
-    im.src = src;
-  });
-  inflightImgs.set(src, p);
-  return p;
+/* Exact slug generator matching data.js */
+function slugParts(title){
+  let s = String(title || "").replace(/\.\.\./g, "").replace(/\*/g, "");
+  const y = s.match(/\s*\((\d{4})\)$/);
+  s = s.replace(/\s*\(\d{4}\)$/, "")
+    .replace(/\bseason\s+(\d+)\b/gi, "season-$1")
+    .replace(/\bS0*(\d+)\b/g, "s$1")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return { base: s, year: y ? y[1] : "" };
 }
 
-/* Preload posters gently in batches of 4 after initial render so spins are instant */
-function preloadPostersInBackground(list){
-  const urls = [...new Set(list.map(m => img(m, "poster")))];
-  let idx = 0;
-  function nextBatch(){
-    if(idx >= urls.length) return;
-    const batch = urls.slice(idx, idx + 4);
-    idx += 4;
-    Promise.allSettled(batch.map(u => loadImageCached(u, false))).then(() => {
-      setTimeout(nextBatch, 120);
-    });
+function img(m, kind){
+  const custom = m[kind];
+  if(custom && !/^(yes|no|true|false)$/i.test(custom)){
+    return /^https?:|^\//.test(custom) ? custom : IMG_BASE + custom;
   }
-  setTimeout(nextBatch, 400);
+  const fullTitle = m.year ? `${m.title} (${m.year})` : m.title;
+  const p = slugParts(fullTitle);
+  let s = p.base;
+  if(p.year && DUPE_SLUGS[s]) s += "-" + p.year;
+  const ext = kind === "backdrop" ? BACKDROP_EXT : POSTER_EXT;
+  return `${IMG_BASE}${kind}s/${s}.${ext}`;
 }
 
-/* Normalize Telegram URLs just like data.js */
 function tg(url){
   url = String(url || "").trim();
   if(!url) return "";
@@ -213,7 +194,7 @@ function combineSheetData(titleRows, linkRows){
     }
   });
 
-  return titleRows.filter(r => r.title).map(r => {
+  const list = titleRows.filter(r => r.title).map(r => {
     const title = r.title.trim();
     const year = (r.year || "").trim();
     const postKey = (year ? `${title} (${year})` : title).toLowerCase();
@@ -226,16 +207,17 @@ function combineSheetData(titleRows, linkRows){
       backdrop: (r.backdrop || r.banner || r.background || "").trim()
     };
   });
-}
 
-const img = (m,kind) => {
-  const custom = m[kind];
-  if(custom && !/^(yes|no|true|false)$/i.test(custom)){
-    return /^https?:|^\//.test(custom) ? custom : IMG_BASE + custom;
-  }
-  const ext = kind === "backdrop" ? BACKDROP_EXT : POSTER_EXT;
-  return `${IMG_BASE}${kind}s/${slug(m.title)}.${ext}`;
-};
+  const seen = {};
+  DUPE_SLUGS = {};
+  list.forEach(m => {
+    const b = slugParts(m.year ? `${m.title} (${m.year})` : m.title).base;
+    if(seen[b]) DUPE_SLUGS[b] = true;
+    seen[b] = true;
+  });
+
+  return list;
+}
 
 async function fetchTab(tab){
   const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
@@ -261,22 +243,20 @@ async function load(){
   }
   $("spin").disabled = false; $("spin").textContent = "Select a movie!";
   fillIdle();
-  preloadPostersInBackground(movies);
 }
 
-function makeCard(m, priority = false){
+function makeCard(m){
   const d = document.createElement("div");
-  d.className = "card"; d.textContent = m.title;
-  const src = img(m, "poster");
-  if(loadedImgs.has(src)){
-    d.style.backgroundImage = `url("${src}")`;
-    d.classList.add("img");
-  } else {
-    loadImageCached(src, priority).then(okSrc => {
-      d.style.backgroundImage = `url("${okSrc}")`;
-      d.classList.add("img");
-    }).catch(() => {});
-  }
+  d.className = "card";
+  const label = document.createElement("span");
+  label.textContent = m.title;
+  const picture = document.createElement("img");
+  picture.alt = m.title;
+  picture.decoding = "async";
+  picture.onerror = () => picture.remove();
+  picture.src = img(m, "poster");
+  d.appendChild(label);
+  d.appendChild(picture);
   return d;
 }
 
@@ -287,7 +267,7 @@ const offsetFor = i => -(i*H()) + (panelH() - $("strip").firstElementChild.getBo
 function fillIdle(){
   const strip = $("strip"); strip.innerHTML = "";
   const picks = [...movies].sort(()=>Math.random()-.5).slice(0,5);
-  picks.forEach((m, idx)=>strip.appendChild(makeCard(m, idx >= 1 && idx <= 3)));
+  picks.forEach(m=>strip.appendChild(makeCard(m)));
   strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(2)}px)`;
 }
 
@@ -299,20 +279,16 @@ function spin(){
   let winner; do { winner = movies[Math.floor(Math.random()*movies.length)] } while(movies.length>1 && winner.title===lastTitle);
   lastTitle = winner.title;
 
-  /* Preload the winning backdrop immediately while the reel spins */
-  const winnerBackdrop = img(winner, "backdrop");
-  loadImageCached(winnerBackdrop, true).catch(() => {});
-
-  const N = 34, WIN = N-3, strip = $("strip");
+  const N = 22, WIN = N-3, strip = $("strip");
   strip.innerHTML = "";
   for(let i=0;i<N;i++){
     const m = i===WIN ? winner : movies[Math.floor(Math.random()*movies.length)];
-    strip.appendChild(makeCard(m, i >= WIN - 2 && i <= WIN + 2));
+    strip.appendChild(makeCard(m));
   }
   strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(0)}px)`;
   strip.getBoundingClientRect();
   const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const dur = reduce ? 600 : 4600;
+  const dur = reduce ? 600 : 4200;
   strip.style.transition = `transform ${dur}ms cubic-bezier(.12,.72,.14,1)`;
   strip.style.transform = `translateY(${offsetFor(WIN)}px)`;
 
@@ -323,15 +299,9 @@ function spin(){
     const a = $("watch");
     if(winner.link){ a.href = winner.link; a.classList.remove("off") } else a.classList.add("off");
     $("result").classList.add("show");
-    if(loadedImgs.has(winnerBackdrop)){
-      $("bg").style.backgroundImage = `url("${winnerBackdrop}")`;
-      $("bg").classList.add("on");
-    } else {
-      loadImageCached(winnerBackdrop, true).then(okSrc => {
-        $("bg").style.backgroundImage = `url("${okSrc}")`;
-        $("bg").classList.add("on");
-      }).catch(() => {});
-    }
+    const bg = new Image();
+    bg.onload = () => { $("bg").style.backgroundImage = `url("${bg.src}")`; $("bg").classList.add("on") };
+    bg.src = img(winner,"backdrop");
     if(navigator.vibrate) navigator.vibrate([40,30,80]);
     $("result").scrollIntoView({behavior:reduce?"auto":"smooth",block:"nearest"});
   }, dur+80);
@@ -343,4 +313,3 @@ load();
 </script>
 </body>
 </html>
-l
