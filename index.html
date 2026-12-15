@@ -114,12 +114,56 @@ const POSTER_EXT   = "jpg";
 const BACKDROP_EXT = "png";
 /* ================================ */
 
-// Shown only if the sheet can't be loaded, so the page always works while you set things up
 const SAMPLE = ["Iron Man","The Incredible Hulk","Iron Man 2","Thor","Captain America: The First Avenger","The Avengers","Guardians of the Galaxy","Black Panther","Doctor Strange"].map(t=>({title:t,link:"",year:""}));
 
 const $ = id => document.getElementById(id);
 const slug = s => s.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
 let movies = [], spinning = false, lastTitle = "";
+
+/* Image memory cache + deduplicated loader */
+const loadedImgs = new Set();
+const failedImgs = new Set();
+const inflightImgs = new Map();
+
+function loadImageCached(src, highPriority = false){
+  if(loadedImgs.has(src)) return Promise.resolve(src);
+  if(failedImgs.has(src)) return Promise.reject();
+  if(inflightImgs.has(src)) return inflightImgs.get(src);
+
+  const p = new Promise((resolve, reject) => {
+    const im = new Image();
+    if(highPriority && "fetchPriority" in im) im.fetchPriority = "high";
+    im.decoding = "async";
+    im.onload = () => {
+      loadedImgs.add(src);
+      inflightImgs.delete(src);
+      resolve(src);
+    };
+    im.onerror = () => {
+      failedImgs.add(src);
+      inflightImgs.delete(src);
+      reject();
+    };
+    im.src = src;
+  });
+  inflightImgs.set(src, p);
+  return p;
+}
+
+/* Preload posters gently in batches of 4 after initial render so spins are instant */
+function preloadPostersInBackground(list){
+  const urls = [...new Set(list.map(m => img(m, "poster")))];
+  let idx = 0;
+  function nextBatch(){
+    if(idx >= urls.length) return;
+    const batch = urls.slice(idx, idx + 4);
+    idx += 4;
+    Promise.allSettled(batch.map(u => loadImageCached(u, false))).then(() => {
+      setTimeout(nextBatch, 120);
+    });
+  }
+  setTimeout(nextBatch, 400);
+}
 
 /* Normalize Telegram URLs just like data.js */
 function tg(url){
@@ -163,7 +207,6 @@ function combineSheetData(titleRows, linkRows){
     if(!post || !rawLink || isBroken) return;
     const cleanUrl = tg(rawLink);
     if(!cleanUrl) return;
-    // Prefer a button labeled "Download" if multiple resolutions/episodes exist, otherwise keep the first working link
     const isDownloadBtn = /^download$/i.test((r["button label"] || "").trim());
     if(!linkMap[post] || isDownloadBtn){
       linkMap[post] = cleanUrl;
@@ -218,14 +261,22 @@ async function load(){
   }
   $("spin").disabled = false; $("spin").textContent = "Select a movie!";
   fillIdle();
+  preloadPostersInBackground(movies);
 }
 
-function makeCard(m){
+function makeCard(m, priority = false){
   const d = document.createElement("div");
   d.className = "card"; d.textContent = m.title;
-  const test = new Image();
-  test.onload = () => { d.style.backgroundImage = `url("${test.src}")`; d.classList.add("img") };
-  test.src = img(m,"poster");
+  const src = img(m, "poster");
+  if(loadedImgs.has(src)){
+    d.style.backgroundImage = `url("${src}")`;
+    d.classList.add("img");
+  } else {
+    loadImageCached(src, priority).then(okSrc => {
+      d.style.backgroundImage = `url("${okSrc}")`;
+      d.classList.add("img");
+    }).catch(() => {});
+  }
   return d;
 }
 
@@ -236,7 +287,7 @@ const offsetFor = i => -(i*H()) + (panelH() - $("strip").firstElementChild.getBo
 function fillIdle(){
   const strip = $("strip"); strip.innerHTML = "";
   const picks = [...movies].sort(()=>Math.random()-.5).slice(0,5);
-  picks.forEach(m=>strip.appendChild(makeCard(m)));
+  picks.forEach((m, idx)=>strip.appendChild(makeCard(m, idx >= 1 && idx <= 3)));
   strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(2)}px)`;
 }
 
@@ -248,11 +299,15 @@ function spin(){
   let winner; do { winner = movies[Math.floor(Math.random()*movies.length)] } while(movies.length>1 && winner.title===lastTitle);
   lastTitle = winner.title;
 
+  /* Preload the winning backdrop immediately while the reel spins */
+  const winnerBackdrop = img(winner, "backdrop");
+  loadImageCached(winnerBackdrop, true).catch(() => {});
+
   const N = 34, WIN = N-3, strip = $("strip");
   strip.innerHTML = "";
   for(let i=0;i<N;i++){
     const m = i===WIN ? winner : movies[Math.floor(Math.random()*movies.length)];
-    strip.appendChild(makeCard(m));
+    strip.appendChild(makeCard(m, i >= WIN - 2 && i <= WIN + 2));
   }
   strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(0)}px)`;
   strip.getBoundingClientRect();
@@ -268,9 +323,15 @@ function spin(){
     const a = $("watch");
     if(winner.link){ a.href = winner.link; a.classList.remove("off") } else a.classList.add("off");
     $("result").classList.add("show");
-    const bg = new Image();
-    bg.onload = () => { $("bg").style.backgroundImage = `url("${bg.src}")`; $("bg").classList.add("on") };
-    bg.src = img(winner,"backdrop");
+    if(loadedImgs.has(winnerBackdrop)){
+      $("bg").style.backgroundImage = `url("${winnerBackdrop}")`;
+      $("bg").classList.add("on");
+    } else {
+      loadImageCached(winnerBackdrop, true).then(okSrc => {
+        $("bg").style.backgroundImage = `url("${okSrc}")`;
+        $("bg").classList.add("on");
+      }).catch(() => {});
+    }
     if(navigator.vibrate) navigator.vibrate([40,30,80]);
     $("result").scrollIntoView({behavior:reduce?"auto":"smooth",block:"nearest"});
   }, dur+80);
@@ -282,3 +343,4 @@ load();
 </script>
 </body>
 </html>
+l
