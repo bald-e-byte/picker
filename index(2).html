@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3e9d2">
+<title>Marvel Movie Roulette</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Archivo+Narrow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f3e9d2; --ink:#16130f; --red:#e8312f; --yellow:#ffd23f; --blue:#2b4fd8;
+  --card-w:min(58vw,230px); --card-h:calc(var(--card-w)*1.5); --gap:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{
+  background:var(--paper);
+  background-image:radial-gradient(rgba(22,19,15,.13) 1.2px,transparent 1.6px);
+  background-size:9px 9px;
+  color:var(--ink);font-family:"Archivo Narrow","Arial Narrow",sans-serif;font-weight:500;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  overflow-x:hidden;
+}
+#bg{position:fixed;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity .8s;z-index:-1;filter:saturate(1.1)}
+#bg.on{opacity:.22}
+main{max-width:480px;margin:0 auto;padding:18px 18px 40px;display:flex;flex-direction:column;align-items:center;gap:18px}
+h1{
+  font-family:Bangers,Impact,sans-serif;font-weight:400;letter-spacing:.04em;
+  font-size:clamp(44px,15vw,68px);line-height:.92;margin:6px 0 0;text-align:center;
+  color:var(--yellow);-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;
+  text-shadow:4px 4px 0 var(--red);transform:rotate(-2deg);
+}
+.sub{margin:0;text-align:center;font-size:17px;max-width:30ch}
+
+/* the reel: a comic panel */
+.panel{
+  position:relative;width:calc(var(--card-w) + 28px);height:calc(var(--card-h)*1.55);
+  border:5px solid var(--ink);background:var(--blue);box-shadow:8px 8px 0 var(--ink);
+  overflow:hidden;
+}
+.panel::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:linear-gradient(var(--ink),transparent 22%,transparent 78%,var(--ink));opacity:.55}
+.panel::after{content:"";position:absolute;left:0;right:0;top:50%;height:calc(var(--card-h) + 10px);transform:translateY(-50%);
+  border:4px solid var(--yellow);z-index:4;pointer-events:none;box-shadow:0 0 0 3px var(--ink),inset 0 0 0 3px var(--ink)}
+#strip{position:absolute;left:14px;top:0;width:var(--card-w);will-change:transform;display:flex;flex-direction:column;gap:var(--gap)}
+.card{
+  height:var(--card-h);width:100%;flex:none;border:3px solid var(--ink);background:var(--red);
+  background-size:cover;background-position:center;display:flex;align-items:flex-end;justify-content:center;
+  font-family:Bangers,Impact,sans-serif;font-size:26px;letter-spacing:.03em;text-align:center;padding:10px;color:var(--paper);
+  text-shadow:2px 2px 0 var(--ink);overflow:hidden;
+}
+.card.img{color:transparent;text-shadow:none}
+
+button,.go{
+  font-family:Bangers,Impact,sans-serif;letter-spacing:.05em;font-size:30px;
+  background:var(--red);color:#fff;border:4px solid var(--ink);padding:12px 26px;min-height:56px;
+  box-shadow:6px 6px 0 var(--ink);text-decoration:none;cursor:pointer;text-shadow:2px 2px 0 var(--ink);
+  transition:transform .08s,box-shadow .08s;display:inline-flex;align-items:center;justify-content:center;
+  touch-action:manipulation;
+}
+button:active,.go:active{transform:translate(5px,5px);box-shadow:1px 1px 0 var(--ink)}
+button:disabled{background:#9b9488;cursor:wait}
+button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-offset:3px}
+#spin{width:100%;max-width:340px}
+
+/* result */
+#result{width:100%;display:none;flex-direction:column;align-items:center;gap:14px;text-align:center}
+#result.show{display:flex;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.6) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.bubble{
+  background:#fff;border:4px solid var(--ink);padding:14px 18px;width:100%;position:relative;
+  box-shadow:6px 6px 0 var(--ink);border-radius:18px;
+}
+.bubble::before{content:"";position:absolute;top:-18px;left:50%;margin-left:-14px;border:14px solid transparent;border-bottom:18px solid var(--ink);border-top:0}
+.bubble::after{content:"";position:absolute;top:-11px;left:50%;margin-left:-10px;border:10px solid transparent;border-bottom:13px solid #fff;border-top:0}
+#title{font-family:Bangers,Impact,sans-serif;font-weight:400;font-size:clamp(30px,9vw,42px);line-height:1;margin:0;letter-spacing:.03em}
+#year{margin:6px 0 0;font-size:17px;font-weight:700;color:var(--blue)}
+.go{background:var(--blue);width:100%;max-width:340px}
+.go.off{display:none}
+#note{font-size:14px;text-align:center;min-height:1em;margin:0;opacity:.75}
+@media (prefers-reduced-motion:reduce){#result.show{animation:none}}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<main>
+  <h1>Marvel Movie Roulette</h1>
+  <p class="sub">Can't decide what to watch? Spin and let fate pick.</p>
+
+  <div class="panel" aria-live="off"><div id="strip"></div></div>
+
+  <button id="spin" disabled>Loading movies…</button>
+
+  <section id="result" aria-live="polite">
+    <div class="bubble">
+      <h2 id="title"></h2>
+      <p id="year"></p>
+    </div>
+    <a id="watch" class="go" target="_blank" rel="noopener">Open on Telegram</a>
+  </section>
+
+  <p id="note"></p>
+</main>
+
+<script>
+/* ===== CONFIG: edit these ===== */
+const SHEET_ID  = "1s0mSZsvLvDHRTmc97cC_uQQUBo2wsFzG";
+const SHEET_TAB = "";   // tab name, leave "" for the first tab
+// Where your images live. Folder layout: posters/<slug>.jpg and backdrops/<slug>.jpg
+// e.g. "https://raw.githubusercontent.com/YOURNAME/YOURREPO/main/"  (or "" if the images sit next to this file)
+const IMG_BASE  = "";
+const IMG_EXT   = "jpg";
+/* ================================ */
+
+// Shown only if the sheet can't be loaded, so the page always works while you set things up
+const SAMPLE = ["Iron Man","The Incredible Hulk","Iron Man 2","Thor","Captain America: The First Avenger","The Avengers","Guardians of the Galaxy","Black Panther","Doctor Strange"].map(t=>({title:t,link:"",year:""}));
+
+const $ = id => document.getElementById(id);
+const slug = s => s.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
+let movies = [], spinning = false, lastTitle = "";
+
+function parseCSV(text){
+  const rows=[]; let row=[], cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c=='"'){ if(text[i+1]=='"'){cell+='"';i++} else q=false } else cell+=c }
+    else if(c=='"') q=true;
+    else if(c==","){row.push(cell);cell=""}
+    else if(c=="\n"||c=="\r"){ if(c=="\r"&&text[i+1]=="\n")i++; row.push(cell);cell="";rows.push(row);row=[] }
+    else cell+=c;
+  }
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  return rows.filter(r=>r.some(x=>x.trim()));
+}
+
+function toMovies(rows){
+  const head = rows[0].map(h=>h.trim().toLowerCase());
+  const find = (re,skip=[]) => head.findIndex((h,i)=>re.test(h)&&!skip.includes(i));
+  const iPoster = find(/poster/), iBack = find(/backdrop|banner|background/);
+  const iTitle = find(/title|name|movie/, [iPoster,iBack]);
+  const iLink = find(/telegram|link|url/, [iPoster,iBack,iTitle]);
+  const iYear = find(/year|date/);
+  const t = iTitle>=0?iTitle:0, l = iLink>=0?iLink:1;
+  return rows.slice(1).map(r=>({
+    title:(r[t]||"").trim(), link:(r[l]||"").trim(),
+    year:iYear>=0?(r[iYear]||"").trim():"",
+    poster:iPoster>=0?(r[iPoster]||"").trim():"", backdrop:iBack>=0?(r[iBack]||"").trim():""
+  })).filter(m=>m.title);
+}
+
+const img = (m,kind) => {
+  const custom = m[kind];
+  if(custom) return /^https?:|^\//.test(custom) ? custom : IMG_BASE+custom;
+  return `${IMG_BASE}${kind}s/${slug(m.title)}.${IMG_EXT}`;
+};
+
+async function load(){
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`+(SHEET_TAB?`&sheet=${encodeURIComponent(SHEET_TAB)}`:"");
+  try{
+    const res = await fetch(url);
+    if(!res.ok) throw 0;
+    const list = toMovies(parseCSV(await res.text()));
+    if(!list.length) throw 0;
+    movies = list;
+  }catch(e){
+    movies = SAMPLE;
+    $("note").textContent = "Couldn't read your sheet yet, showing sample titles. Check that it's shared as 'Anyone with the link' and saved as a Google Sheet.";
+  }
+  $("spin").disabled = false; $("spin").textContent = "Select a movie!";
+  fillIdle();
+}
+
+function makeCard(m){
+  const d = document.createElement("div");
+  d.className = "card"; d.textContent = m.title;
+  const test = new Image();
+  test.onload = () => { d.style.backgroundImage = `url("${test.src}")`; d.classList.add("img") };
+  test.src = img(m,"poster");
+  return d;
+}
+
+const H = () => $("strip").firstElementChild.getBoundingClientRect().height + parseFloat(getComputedStyle($("strip")).rowGap);
+const panelH = () => document.querySelector(".panel").clientHeight;
+const offsetFor = i => -(i*H()) + (panelH() - $("strip").firstElementChild.getBoundingClientRect().height)/2;
+
+function fillIdle(){
+  const strip = $("strip"); strip.innerHTML = "";
+  const picks = [...movies].sort(()=>Math.random()-.5).slice(0,5);
+  picks.forEach(m=>strip.appendChild(makeCard(m)));
+  strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(2)}px)`;
+}
+
+function spin(){
+  if(spinning||!movies.length) return;
+  spinning = true; $("spin").disabled = true; $("spin").textContent = "Spinning…";
+  $("result").classList.remove("show"); $("bg").classList.remove("on");
+
+  let winner; do { winner = movies[Math.floor(Math.random()*movies.length)] } while(movies.length>1 && winner.title===lastTitle);
+  lastTitle = winner.title;
+
+  const N = 34, WIN = N-3, strip = $("strip");
+  strip.innerHTML = "";
+  for(let i=0;i<N;i++){
+    const m = i===WIN ? winner : movies[Math.floor(Math.random()*movies.length)];
+    strip.appendChild(makeCard(m));
+  }
+  strip.style.transition = "none"; strip.style.transform = `translateY(${offsetFor(0)}px)`;
+  strip.getBoundingClientRect();
+  const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const dur = reduce ? 600 : 4600;
+  strip.style.transition = `transform ${dur}ms cubic-bezier(.12,.72,.14,1)`;
+  strip.style.transform = `translateY(${offsetFor(WIN)}px)`;
+
+  setTimeout(()=>{
+    spinning = false; $("spin").disabled = false; $("spin").textContent = "Spin again!";
+    $("title").textContent = winner.title;
+    $("year").textContent = winner.year;
+    const a = $("watch");
+    if(winner.link){ a.href = winner.link; a.classList.remove("off") } else a.classList.add("off");
+    $("result").classList.add("show");
+    const bg = new Image();
+    bg.onload = () => { $("bg").style.backgroundImage = `url("${bg.src}")`; $("bg").classList.add("on") };
+    bg.src = img(winner,"backdrop");
+    if(navigator.vibrate) navigator.vibrate([40,30,80]);
+    $("result").scrollIntoView({behavior:reduce?"auto":"smooth",block:"nearest"});
+  }, dur+80);
+}
+
+$("spin").addEventListener("click", spin);
+addEventListener("resize", ()=>{ if(!spinning&&$("strip").children.length===5) fillIdle() });
+load();
+</script>
+</body>
+</html>
