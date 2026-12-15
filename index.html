@@ -97,7 +97,7 @@ button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-o
       <h2 id="title"></h2>
       <p id="year"></p>
     </div>
-    <a id="watch" class="go" target="_blank" rel="noopener">Open on Telegram</a>
+    <a id="watch" class="go" target="_blank" rel="noopener noreferrer">Open on Telegram</a>
   </section>
 
   <p id="note"></p>
@@ -106,7 +106,8 @@ button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-o
 <script>
 /* ===== CONFIG: edit these ===== */
 const SHEET_ID     = "1EIm9MCrHCnsiqMM0cz6VPs6wfi1Ur1gJ_mfBZYYBRJU";
-const SHEET_TAB    = "";   // tab name, leave "" for the first tab
+const TITLES_TAB   = "Titles";
+const LINKS_TAB    = "Links";
 // Where your images live. Folder layout: posters/<slug>.jpg and backdrops/<slug>.png
 const IMG_BASE     = "";
 const POSTER_EXT   = "jpg";
@@ -120,7 +121,16 @@ const $ = id => document.getElementById(id);
 const slug = s => s.toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
 let movies = [], spinning = false, lastTitle = "";
 
+/* Normalize Telegram URLs just like data.js */
+function tg(url){
+  url = String(url || "").trim();
+  if(!url) return "";
+  if(!/^https?:\/\//i.test(url)) url = "https://" + url;
+  return url.replace(/^https?:\/\/(www\.)?t\.me\//i, "https://telegram.me/");
+}
+
 function parseCSV(text){
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const rows=[]; let row=[], cell="", q=false;
   for(let i=0;i<text.length;i++){
     const c=text[i];
@@ -134,35 +144,73 @@ function parseCSV(text){
   return rows.filter(r=>r.some(x=>x.trim()));
 }
 
-function toMovies(rows){
-  const head = rows[0].map(h=>h.trim().toLowerCase());
-  const find = (re,skip=[]) => head.findIndex((h,i)=>re.test(h)&&!skip.includes(i));
-  const iPoster = find(/poster/), iBack = find(/backdrop|banner|background/);
-  const iTitle = find(/title|name|movie/, [iPoster,iBack]);
-  const iLink = find(/telegram|link|url/, [iPoster,iBack,iTitle]);
-  const iYear = find(/year|date/);
-  const t = iTitle>=0?iTitle:0, l = iLink>=0?iLink:1;
-  return rows.slice(1).map(r=>({
-    title:(r[t]||"").trim(), link:(r[l]||"").trim(),
-    year:iYear>=0?(r[iYear]||"").trim():"",
-    poster:iPoster>=0?(r[iPoster]||"").trim():"", backdrop:iBack>=0?(r[iBack]||"").trim():""
-  })).filter(m=>m.title);
+function toObjects(rows){
+  if(!rows.length) return [];
+  const head = rows[0].map(h => String(h).trim().toLowerCase());
+  return rows.slice(1).map(r => {
+    const o = {};
+    head.forEach((h, i) => { if(h) o[h] = (r[i] == null ? "" : String(r[i])).trim(); });
+    return o;
+  });
+}
+
+function combineSheetData(titleRows, linkRows){
+  const linkMap = {};
+  linkRows.forEach(r => {
+    const post = (r.post || "").trim().toLowerCase();
+    const rawLink = (r.link || "").trim();
+    const isBroken = /^(broken|dead|down|bad|fixing)/i.test(r.status || "");
+    if(!post || !rawLink || isBroken) return;
+    const cleanUrl = tg(rawLink);
+    if(!cleanUrl) return;
+    // Prefer a button labeled "Download" if multiple resolutions/episodes exist, otherwise keep the first working link
+    const isDownloadBtn = /^download$/i.test((r["button label"] || "").trim());
+    if(!linkMap[post] || isDownloadBtn){
+      linkMap[post] = cleanUrl;
+    }
+  });
+
+  return titleRows.filter(r => r.title).map(r => {
+    const title = r.title.trim();
+    const year = (r.year || "").trim();
+    const postKey = (year ? `${title} (${year})` : title).toLowerCase();
+    const link = linkMap[postKey] || linkMap[title.toLowerCase()] || (r.link ? tg(r.link) : "");
+    return {
+      title,
+      year,
+      link,
+      poster: (r.poster || "").trim(),
+      backdrop: (r.backdrop || r.banner || r.background || "").trim()
+    };
+  });
 }
 
 const img = (m,kind) => {
   const custom = m[kind];
-  if(custom) return /^https?:|^\//.test(custom) ? custom : IMG_BASE+custom;
+  if(custom && !/^(yes|no|true|false)$/i.test(custom)){
+    return /^https?:|^\//.test(custom) ? custom : IMG_BASE + custom;
+  }
   const ext = kind === "backdrop" ? BACKDROP_EXT : POSTER_EXT;
   return `${IMG_BASE}${kind}s/${slug(m.title)}.${ext}`;
 };
 
+async function fetchTab(tab){
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if(!res.ok) throw new Error(`HTTP ${res.status}`);
+  const txt = await res.text();
+  if(/^\s*</.test(txt)) throw new Error("Sheet is private");
+  return toObjects(parseCSV(txt));
+}
+
 async function load(){
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`+(SHEET_TAB?`&sheet=${encodeURIComponent(SHEET_TAB)}`:"");
   try{
-    const res = await fetch(url);
-    if(!res.ok) throw 0;
-    const list = toMovies(parseCSV(await res.text()));
-    if(!list.length) throw 0;
+    const [titleRows, linkRows] = await Promise.all([
+      fetchTab(TITLES_TAB),
+      fetchTab(LINKS_TAB).catch(() => [])
+    ]);
+    const list = combineSheetData(titleRows, linkRows);
+    if(!list.length) throw new Error("No titles found");
     movies = list;
   }catch(e){
     movies = SAMPLE;
