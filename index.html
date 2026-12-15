@@ -105,12 +105,12 @@ button:focus-visible,.go:focus-visible{outline:4px solid var(--yellow);outline-o
 
 <script>
 /* ===== CONFIG: edit these ===== */
-const SHEET_ID  = "1EIm9MCrHCnsiqMM0cz6VPs6wfi1Ur1gJ_mfBZYYBRJU";
-const SHEET_TAB = "";   // tab name, leave "" for the first tab
-// Where your images live. Folder layout: posters/<slug>.jpg and backdrops/<slug>.jpg
-// e.g. "https://raw.githubusercontent.com/YOURNAME/YOURREPO/main/"  (or "" if the images sit next to this file)
-const IMG_BASE  = "";
-const IMG_EXT   = "jpg";
+const SHEET_ID     = "1EIm9MCrHCnsiqMM0cz6VPs6wfi1Ur1gJ_mfBZYYBRJU";
+const SHEET_TAB    = "";   // tab name, leave "" for the first tab
+// Where your images live. Folder layout: posters/<slug>.jpg and backdrops/<slug>.png
+const IMG_BASE     = "";
+const POSTER_EXT   = "jpg";
+const BACKDROP_EXT = "png";
 /* ================================ */
 
 // Shown only if the sheet can't be loaded, so the page always works while you set things up
@@ -152,7 +152,8 @@ function toMovies(rows){
 const img = (m,kind) => {
   const custom = m[kind];
   if(custom) return /^https?:|^\//.test(custom) ? custom : IMG_BASE+custom;
-  return `${IMG_BASE}${kind}s/${slug(m.title)}.${IMG_EXT}`;
+  const ext = kind === "backdrop" ? BACKDROP_EXT : POSTER_EXT;
+  return `${IMG_BASE}${kind}s/${slug(m.title)}.${ext}`;
 };
 
 async function load(){
